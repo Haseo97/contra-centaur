@@ -2,6 +2,9 @@
 
 **Detect when Crypto Twitter (CT) is about to become exit liquidity — and audit every trader's live vs hindsight receipts.**
 
+- **Live App (Vercel):** https://contra-centaur-jawgattus-5230.vercel.app
+- **Open Source Repo:** https://github.com/Haseo97/contra-centaur
+
 Built for the **Centaur Builder Challenge** and powered end-to-end by **Centaur API v2**.  
 Open-source under the **MIT License** · Next.js 15 · TypeScript · Tailwind CSS · Framer Motion.
 
