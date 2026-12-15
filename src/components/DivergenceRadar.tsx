@@ -39,8 +39,8 @@ export function DivergenceRadar({
 
   useEffect(() => {
     if (divergences.length === 0) return;
-    if (!divergences.some((d) => d.asset === expandedAsset)) {
-      setExpandedAsset(divergences[0].asset);
+    if (expandedAsset !== null && !divergences.some((d) => d.asset === expandedAsset)) {
+      setExpandedAsset(null);
     }
     if (!divergences.some((d) => d.asset === sanityAsset)) {
       setSanityAsset(divergences[0].asset);
