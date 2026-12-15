@@ -130,17 +130,20 @@ export function ReceiptAudit({
   onNotify,
 }: ReceiptAuditProps) {
   const [query, setQuery] = useState("");
+  const [tierFilter, setTierFilter] = useState<"ALL" | "SMART_MONEY" | "FADE_CANDIDATE">("ALL");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return traders;
-    return traders.filter(
-      (t) =>
+    return traders.filter((t) => {
+      if (tierFilter !== "ALL" && t.tier !== tierFilter) return false;
+      if (!q) return true;
+      return (
         t.handle.toLowerCase().includes(q) ||
         t.name.toLowerCase().includes(q) ||
         t.archetype.toLowerCase().includes(q)
-    );
-  }, [traders, query]);
+      );
+    });
+  }, [traders, query, tierFilter]);
 
   const activeTrader =
     traders.find((t) => t.handle.toLowerCase() === selectedHandle?.toLowerCase()) ||
@@ -169,6 +172,36 @@ export function ReceiptAudit({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       {/* Left Trader Roster */}
       <div className="lg:col-span-5 space-y-3">
+        <div className="flex items-center gap-1.5 font-mono text-[11px]">
+          {(
+            [
+              { id: "ALL", label: `ALL (${traders.length})` },
+              {
+                id: "SMART_MONEY",
+                label: `SMART (${traders.filter((t) => t.tier === "SMART_MONEY").length})`,
+              },
+              {
+                id: "FADE_CANDIDATE",
+                label: `FADE (${traders.filter((t) => t.tier === "FADE_CANDIDATE").length})`,
+              },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setTierFilter(f.id)}
+              className={`px-2.5 py-1.5 font-bold uppercase border-2 transition-colors ${
+                tierFilter === f.id
+                  ? f.id === "FADE_CANDIDATE"
+                    ? "bg-coral text-obsidian border-obsidian"
+                    : "bg-acid text-obsidian border-obsidian"
+                  : "bg-surface text-muted border-wire hover:border-acid hover:text-ink"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
         <div className="relative">
           <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -180,7 +213,7 @@ export function ReceiptAudit({
           />
         </div>
 
-        <div className="space-y-2.5">
+        <div className="space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
           {filtered.length === 0 && (
             <div className="p-4 bg-surface border-2 border-wire font-mono text-xs text-muted text-center">
               No trader matches &ldquo;{query}&rdquo;.

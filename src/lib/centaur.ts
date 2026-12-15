@@ -251,7 +251,11 @@ export async function fetchContraData(overrideApiKey?: string | null): Promise<C
     if (typeof e.traderId === "number") traderIdSet.add(e.traderId);
     if (typeof e.assetId === "number") assetIdSet.add(e.assetId);
   }
-  for (const r of [...sharpeRankRes.results.slice(0, 40), ...activeRankRes.results.slice(0, 40)]) {
+  for (const r of [
+    ...sharpeRankRes.results.slice(0, 60),
+    ...sharpeRankRes.results.slice(-20),
+    ...activeRankRes.results.slice(0, 40),
+  ]) {
     if (typeof r.traderId === "number") traderIdSet.add(r.traderId);
   }
 
@@ -395,15 +399,18 @@ export async function fetchContraData(overrideApiKey?: string | null): Promise<C
     positionsByHandle.set(k, list);
   }
 
-  // Build Trader Receipts from active traders + top/bottom ranked traders
+  // Build Trader Receipts from active traders + top/bottom ranked traders (up to 50 audited)
   const candidateTraderIds = new Set<number>();
   for (const p of openPosRes.results) {
     if (typeof p.traderId === "number") candidateTraderIds.add(p.traderId);
   }
-  for (const r of sharpeRankRes.results.slice(0, 15)) {
+  for (const r of sharpeRankRes.results.slice(0, 35)) {
     candidateTraderIds.add(r.traderId);
   }
-  for (const r of sharpeRankRes.results.slice(-10)) {
+  for (const r of sharpeRankRes.results.slice(-20)) {
+    candidateTraderIds.add(r.traderId);
+  }
+  for (const r of activeRankRes.results.slice(0, 25)) {
     candidateTraderIds.add(r.traderId);
   }
 
@@ -507,7 +514,7 @@ export async function fetchContraData(overrideApiKey?: string | null): Promise<C
       };
     })
     .sort((a, b) => Math.abs(b.sharpeRatio) - Math.abs(a.sharpeRatio) || b.totalCalls - a.totalCalls)
-    .slice(0, 24);
+    .slice(0, 50);
 
   const traderLookup = new Map<string, TraderReceipt>();
   for (const t of traders) traderLookup.set(t.handle.toLowerCase(), t);
