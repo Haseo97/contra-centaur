@@ -28,22 +28,55 @@ Most social-trading dashboards just mirror a feed of calls. Retail traders still
 
 ---
 
-## Centaur API v2 Endpoints Used
+## How Centaur API v2 Powers CONTRA
 
-All server-side aggregation happens in [`src/lib/centaur.ts`](src/lib/centaur.ts) and is exposed via [`/api/contra`](src/app/api/contra/route.ts):
+CONTRA is **100% data-driven by Centaur API v2** — zero hardcoded mock traders in live mode. Every page load (SSR in [`src/app/page.tsx`](src/app/page.tsx)) and every live refresh (`GET /api/contra`) runs a two-stage parallel pipeline in [`src/lib/centaur.ts`](src/lib/centaur.ts):
 
-1. `GET /v2/positions/open?limit=100` — Live open positions per trader & asset.
-2. `GET /v2/positions?limit=100` — Historical positions with `1D`, `7D`, and `30D` `timeBasedPerformances`.
-3. `GET /v2/traders/rankings?metric=sharpe_ratio&limit=100` — 30-day Sharpe ratio, win rate, average & median return per trader.
-4. `GET /v2/traders/rankings?metric=position_count&limit=100` — Active trader cohort coverage.
-5. `GET /v2/events?limit=100` — Exact provenance booleans (`retrospective`, `assumed`) and `messageId` links.
-6. `GET /v2/feed?limit=80` — Original X & Telegram posts (`source.url`, `source.text`).
-7. `GET /v2/traders?traderIds=...` & `GET /v2/assets?assetIds=...` — Batch ID resolution to real handles and ticker symbols.
+```mermaid
+flowchart LR
+    A["Next.js SSR / /api/contra"] --> B["Stage 1: 6 Parallel Centaur v2 Calls"]
+    B --> C["/v2/positions/open & /v2/positions"]
+    B --> D["/v2/traders/rankings (sharpe_ratio & position_count)"]
+    B --> E["/v2/events (retrospective & assumed flags)"]
+    B --> F["/v2/feed (X & Telegram source posts)"]
+    C & D & E --> G["Stage 2: Batch ID Resolution"]
+    G --> H["/v2/traders?traderIds=..."]
+    G --> I["/v2/assets?assetIds=..."]
+    H & I & F --> J["CONTRA Analytics Engine"]
+    J --> K["Divergence Radar + Sanity Check + CT Receipts + 30D Fade Sim"]
+```
 
-### How Metrics Are Computed
-- **Smart Money vs Crowd Tiering:** Traders with `Sharpe ≥ 0.8` (or `Win Rate ≥ 58%` with positive 30D return) are classified as `SMART_MONEY`; negative-Sharpe or `≤ 42%` win-rate accounts are flagged as `FADE_CANDIDATE`.
-- **Divergence Score (`0–99`):** When Smart Money and CT Crowd hold opposite directional biases on an asset, the score averages both conviction percentages (`≥ 75%` = `EXTREME`).
-- **Credibility Score (`5–99`):** Weighted blend of Live Provenance Ratio (`40%`), Win Rate (`35%`), and Sharpe Ratio (`25%`).
+### Stage 1 — Parallel Signal & Performance Ingestion
+All requests authenticate via the `x-api-key: $CENTAUR_API_KEY` header against `https://api.centaur.io`:
+
+| Endpoint | Purpose in CONTRA | Key Fields Consumed |
+| :--- | :--- | :--- |
+| `GET /v2/positions/open?limit=100` | Captures active long/short positioning across CT right now | `id`, `direction`, `openPrice`, `currentReturnPercentage`, `traderId`, `assetId` |
+| `GET /v2/positions?limit=100` | Pulls sequential post-call returns for the Alpha Decay curve | `timeBasedPerformances["1D" \| "7D" \| "30D"].returnPercentage` |
+| `GET /v2/traders/rankings?metric=sharpe_ratio&limit=100` | Separates **Smart Money** from **Crowd / Fade** cohorts | `timeBasedPerformance.sharpeRatio`, `winRatePercentage`, `averageReturnPercentage`, `medianReturnPercentage` |
+| `GET /v2/traders/rankings?metric=position_count&limit=100` | Broadens active trader coverage for consensus skew | `traderId`, `positionCount`, `directionBias` |
+| `GET /v2/events?limit=100` | Extracts exact call provenance per position & trader | `retrospective` (bool), `assumed` (bool), `positionId`, `messageId` |
+| `GET /v2/feed?limit=80` | Links each trade back to its original X / Telegram receipt | `id` (joins `messageId`), `source.url`, `source.text`, `source.identity.handle` |
+
+### Stage 2 — Batch ID Hydration
+Because Centaur v2 positions and events reference normalized numeric `traderId` and `assetId` keys, CONTRA deduplicates all IDs and batch-resolves them in chunks of 50:
+- `GET /v2/traders?traderIds=7,37,...` → resolves handles (`source.handle` / `slug`), display names, and profile URLs.
+- `GET /v2/assets?assetIds=1,839,...` → resolves ticker symbols (`BTC`, `ETH`, `HYPE`, `ZEC`, `NVDA`, `QQQ`, etc.).
+
+### Quick API Test (`curl`)
+Verify your key directly against Centaur API v2 before running CONTRA:
+```bash
+curl --get "https://api.centaur.io/v2/traders/rankings" \
+  -H "x-api-key: $CENTAUR_API_KEY" \
+  --data-urlencode "metric=sharpe_ratio" \
+  --data-urlencode "limit=5"
+```
+
+### How CONTRA Computes Scores From Raw Centaur Data
+- **Smart Money vs Crowd Tiering:** Traders with `sharpeRatio >= 0.8` (or `winRate >= 58%` with positive 30D return) are grouped into `SMART_MONEY`; traders with negative Sharpe, `winRate <= 42%`, or `fadeReturn30d >= 10%` are flagged as `FADE_CANDIDATE`.
+- **Divergence Score (`0–99`):** When Smart Money and CT Crowd hold opposite directional biases on an asset, `divergenceScore = avg(smartMoneyPct, crowdPct)` (`>= 75%` triggers an **`EXTREME`** alert).
+- **Credibility Score (`5–99`):** Weighted blend of **Live Provenance Ratio (`40%`)**, **Win Rate (`35%`)**, and **Sharpe Ratio (`25%`)**.
+- **30D Fade ROI:** `fadeReturn30d = -avgReturn30d`, quantifying the exact counter-trading edge of taking the opposite side of a trader's calls.
 
 ---
 
