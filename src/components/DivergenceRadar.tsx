@@ -11,11 +11,37 @@ import {
   Download,
   ExternalLink,
   Flame,
+  MinusCircle,
   Share2,
   ShieldAlert,
 } from "lucide-react";
 import { downloadDivergencePng } from "@/lib/receipt-canvas";
+import { getSanityVerdict, type SanityTone } from "@/lib/sanity-verdict";
 import type { DivergenceSignal, TradeDirection } from "@/types/centaur";
+
+const SANITY_OUTER_STYLES: Record<SanityTone, string> = {
+  green: "border-acid shadow-brutal",
+  yellow: "border-amberWarn shadow-brutal-dark",
+  orange: "border-orange-500 shadow-brutal-coral",
+  red: "border-coral shadow-brutal-coral",
+  neutral: "border-wire shadow-brutal-dark",
+};
+
+const SANITY_BOX_STYLES: Record<SanityTone, string> = {
+  green: "bg-acid/10 border-acid text-ink",
+  yellow: "bg-amberWarn/10 border-amberWarn text-ink",
+  orange: "bg-orange-500/15 border-orange-500 text-ink",
+  red: "bg-coral/15 border-coral text-ink",
+  neutral: "bg-surfaceElevated border-wire text-ink",
+};
+
+const SANITY_TITLE_STYLES: Record<SanityTone, string> = {
+  green: "text-acid",
+  yellow: "text-amberWarn",
+  orange: "text-orange-400",
+  red: "text-coral",
+  neutral: "text-muted",
+};
 
 interface DivergenceRadarProps {
   divergences: DivergenceSignal[];
@@ -49,12 +75,19 @@ export function DivergenceRadar({
 
   const sanityTarget =
     divergences.find((d) => d.asset === sanityAsset) || divergences[0];
-  const isWithSmartMoney =
-    sanityTarget && sanityTarget.smartMoneyDirection === sanityDir;
-  const isWithCrowdedTrap =
-    sanityTarget &&
-    sanityTarget.isDivergent &&
-    sanityTarget.crowdDirection === sanityDir;
+  const sanityVerdict = sanityTarget
+    ? getSanityVerdict(
+        sanityDir,
+        {
+          direction: sanityTarget.smartMoneyDirection,
+          pct: sanityTarget.smartMoneyPct,
+        },
+        {
+          direction: sanityTarget.crowdDirection,
+          pct: sanityTarget.crowdPct,
+        }
+      )
+    : null;
 
   const visible = divergences.filter((d) => {
     if (filter === "EXTREME") return d.crowdingLevel === "EXTREME";
@@ -76,12 +109,10 @@ export function DivergenceRadar({
   return (
     <div className="space-y-5">
       {/* Interactive Pre-Trade Sanity Check Bar */}
-      {sanityTarget && (
+      {sanityTarget && sanityVerdict && (
         <div
-          className={`p-4 sm:p-5 bg-surface border-2 transition-colors ${
-            isWithCrowdedTrap
-              ? "border-coral shadow-brutal-coral"
-              : "border-acid shadow-brutal"
+          className={`p-4 sm:p-5 bg-surface border-2 transition-colors duration-150 ${
+            SANITY_OUTER_STYLES[sanityVerdict.tone]
           }`}
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -123,47 +154,38 @@ export function DivergenceRadar({
               </div>
             </div>
 
-            <motion.div
-              key={`${sanityTarget.asset}-${sanityDir}`}
-              initial={{ opacity: 0, scale: 0.97 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.2 }}
-              className={`px-4 py-3 border-2 font-mono text-xs flex items-start sm:items-center gap-3 ${
-                isWithCrowdedTrap
-                  ? "bg-coral/15 border-coral text-ink"
-                  : "bg-acid/10 border-acid text-ink"
+            <div
+              className={`px-4 py-3 border-2 font-mono text-xs flex items-start sm:items-center gap-3 transition-colors duration-150 ${
+                SANITY_BOX_STYLES[sanityVerdict.tone]
               }`}
             >
-              {isWithCrowdedTrap ? (
+              {sanityVerdict.tone === "green" ? (
+                <CheckCircle2 className="w-5 h-5 text-acid shrink-0 mt-0.5 sm:mt-0" />
+              ) : sanityVerdict.tone === "yellow" ? (
+                <AlertTriangle className="w-5 h-5 text-amberWarn shrink-0 mt-0.5 sm:mt-0" />
+              ) : sanityVerdict.tone === "orange" ? (
+                <ShieldAlert className="w-5 h-5 text-orange-400 shrink-0 mt-0.5 sm:mt-0" />
+              ) : sanityVerdict.tone === "red" ? (
                 <ShieldAlert className="w-5 h-5 text-coral shrink-0 mt-0.5 sm:mt-0" />
               ) : (
-                <CheckCircle2 className="w-5 h-5 text-acid shrink-0 mt-0.5 sm:mt-0" />
+                <MinusCircle className="w-5 h-5 text-muted shrink-0 mt-0.5 sm:mt-0" />
               )}
               <div>
                 <div
                   className={`font-bold uppercase ${
-                    isWithCrowdedTrap ? "text-coral" : "text-acid"
+                    SANITY_TITLE_STYLES[sanityVerdict.tone]
                   }`}
                 >
-                  {isWithCrowdedTrap
-                    ? `EXIT LIQUIDITY WARNING · ${sanityTarget.crowdPct}% CROWD TRAP`
-                    : isWithSmartMoney
-                    ? `ALIGNED WITH SMART MONEY (${sanityTarget.smartMoneyPct}% TOP SHARPE)`
-                    : "NEUTRAL CONSENSUS"}
+                  {sanityVerdict.title}
                 </div>
                 <div className="text-muted mt-0.5">
                   Top Sharpe traders are{" "}
-                  <strong className="text-ink">
-                    {sanityTarget.smartMoneyDirection} {sanityTarget.smartMoneyPct}%
-                  </strong>{" "}
-                  while CT Crowd is{" "}
-                  <strong className="text-ink">
-                    {sanityTarget.crowdDirection} {sanityTarget.crowdPct}%
-                  </strong>
-                  .
+                  <strong className="text-ink">{sanityVerdict.smartLabel}</strong>{" "}
+                  {sanityVerdict.conjunction} CT Crowd is{" "}
+                  <strong className="text-ink">{sanityVerdict.crowdLabel}</strong>.
                 </div>
               </div>
-            </motion.div>
+            </div>
           </div>
         </div>
       )}
